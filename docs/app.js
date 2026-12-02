@@ -324,6 +324,7 @@ class CubeRenderer {
     this.cube = document.createElement('div');
     this.cube.className = 'cube-3d';
     this.cube.style.transformStyle = 'preserve-3d';
+    this.cube.style.transformOrigin = 'center center 0px';
     this.cube.style.transform = `rotateX(${this.rotation.x}deg) rotateY(${this.rotation.y}deg)`;
     this.cube.style.transition = 'transform 0.1s linear';
     this.el.appendChild(this.cube);
