@@ -320,6 +320,13 @@ let inputCube = null;
 let visualizerCube = null;
 let appReady = false;
 
+// Initialize currentStickers IMMEDIATELY so clicks work before resetAll()
+function initStickers() {
+  const def = { U: 'W', R: 'R', F: 'G', D: 'Y', L: 'O', B: 'B' };
+  for (const f of FACE_ORDER) currentStickers[f] = new Array(9).fill(def[f]);
+}
+initStickers();
+
 function initApp() {
   // Initialize color palette
   const palette = document.getElementById('color-palette');
@@ -376,7 +383,9 @@ function selectColor(c) {
 }
 
 function onStickerChange(face, index, color) {
+  if (!currentStickers[face]) return; // Guard: not initialized yet
   currentStickers[face][index] = color;
+  if (inputCube) inputCube.setColor(face, index, color);
   checkReady();
 }
 
