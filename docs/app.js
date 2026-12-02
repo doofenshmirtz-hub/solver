@@ -282,30 +282,198 @@ function cubieToStickers(state, colorToFace) {
 }
 
 // -----------------------------------------------------------------------------
-// CANVAS 2D RENDERER
+// 3D CSS RENDERER - Interactive 3D Cube with clickable stickers
 // -----------------------------------------------------------------------------
 
+const FACE_TRANSFORMS = {
+  F: { rotate: 'rotateY(0deg) translateZ(100px)' },
+  B: { rotate: 'rotateY(180deg) translateZ(100px)' },
+  R: { rotate: 'rotateY(90deg) translateZ(100px)' },
+  L: { rotate: 'rotateY(-90deg) translateZ(100px)' },
+  U: { rotate: 'rotateX(-90deg) translateZ(100px)' },
+  D: { rotate: 'rotateX(90deg) translateZ(100px)' }
+};
+
+const STICKER_SIZE = 32;
+const STICKER_GAP = 2;
+
 class CubeRenderer {
-  constructor(el, pickerColor = 'W') { this.el=el; this.pickerColor=pickerColor; this.stickerColors={}; this.buildNet(); }
-  buildNet() {
-    this.el.innerHTML='';
-    this.netEl=document.createElement('div');
-    this.netEl.className='cube-net-layout';
-    this.el.appendChild(this.netEl);
-    const positions={U:['4 / span 3','1 / span 3'],L:['1 / span 3','4 / span 3'],F:['4 / span 3','4 / span 3'],R:['7 / span 3','4 / span 3'],B:['10 / span 3','4 / span 3'],D:['4 / span 3','7 / span 3']};
-    for(const face of FACE_ORDER){
-      const box=document.createElement('div'); box.className='cube-net-face'; box.style.gridColumn=positions[face][0]; box.style.gridRow=positions[face][1];
-      const label=document.createElement('span'); label.className='cube-net-label'; label.textContent=({U:'U · UP',R:'R · RIGHT',F:'F · FRONT',D:'D · DOWN',L:'L · LEFT',B:'B · BACK'})[face]; box.appendChild(label);
-      for(let i=0;i<9;i++){const b=document.createElement('button');b.type='button';b.className='cube-net-sticker';b.dataset.face=face;b.dataset.index=String(i);b.setAttribute('aria-label',face+' face sticker '+(i+1));b.addEventListener('click',()=>{if(window.app)window.app.onStickerChange(face,i,this.pickerColor);});box.appendChild(b);}
-      this.netEl.appendChild(box);
-    } this.draw();
+  constructor(el, pickerColor = 'W') {
+    this.el = el;
+    this.pickerColor = pickerColor;
+    this.stickerColors = {};
+    this.rotation = { x: -20, y: 45 };
+    this.targetRotation = { x: -20, y: 45 };
+    this.isDragging = false;
+    this.lastMouse = { x: 0, y: 0 };
+    this.animationId = null;
+    this.init();
   }
-  getColor(f,i){return this.stickerColors[f+':'+i]||({U:'W',R:'R',F:'G',D:'Y',L:'O',B:'B'})[f];}
-  setColor(f,i,c){this.stickerColors[f+':'+i]=c;const e=this.netEl.querySelector('[data-face="'+f+'"][data-index="'+i+'"]');if(e){e.style.backgroundColor=COLOR_CSS[c];e.dataset.color=c;e.setAttribute('aria-label',f+' face sticker '+(i+1)+', '+c);}}
-  setAll(colors){for(const f of FACE_ORDER)for(let i=0;i<9;i++)this.setColor(f,i,colors[f]);}
-  setState(state,colorToFace){const stickers=cubieToStickers(state,colorToFace);for(const f of FACE_ORDER)for(let i=0;i<9;i++)this.setColor(f,i,stickers[f][i]);}
-  setFacelets(facelets,faceToColor){if(typeof facelets!=='string'||facelets.length!==54)throw new Error('Invalid facelet snapshot');for(let f=0;f<6;f++)for(let i=0;i<9;i++)this.setColor(FACE_ORDER[f],i,faceToColor[facelets[f*9+i]]);}
-  draw(){for(const f of FACE_ORDER)for(let i=0;i<9;i++){const e=this.netEl.querySelector('[data-face="'+f+'"][data-index="'+i+'"]');if(e){const c=this.getColor(f,i);e.style.backgroundColor=COLOR_CSS[c];e.dataset.color=c;}}}
+
+  init() {
+    this.el.innerHTML = '';
+    this.el.style.perspective = '800px';
+    this.el.style.display = 'flex';
+    this.el.style.justifyContent = 'center';
+    this.el.style.alignItems = 'center';
+    this.el.style.height = '100%';
+    this.el.style.minHeight = '400px';
+    this.el.style.touchAction = 'none';
+
+    // Create cube container
+    this.cube = document.createElement('div');
+    this.cube.className = 'cube-3d';
+    this.cube.style.transformStyle = 'preserve-3d';
+    this.cube.style.transform = `rotateX(${this.rotation.x}deg) rotateY(${this.rotation.y}deg)`;
+    this.cube.style.transition = 'transform 0.1s linear';
+    this.el.appendChild(this.cube);
+
+    // Create 6 faces
+    this.faces = {};
+    for (const face of FACE_ORDER) {
+      const faceEl = document.createElement('div');
+      faceEl.className = 'cube-face';
+      faceEl.dataset.face = face;
+      faceEl.style.transform = FACE_TRANSFORMS[face].rotate;
+      faceEl.style.transformStyle = 'preserve-3d';
+      faceEl.style.position = 'absolute';
+      faceEl.style.width = '200px';
+      faceEl.style.height = '200px';
+      faceEl.style.display = 'grid';
+      faceEl.style.gridTemplateColumns = 'repeat(3, 1fr)';
+      faceEl.style.gridTemplateRows = 'repeat(3, 1fr)';
+      faceEl.style.gap = `${STICKER_GAP}px`;
+      faceEl.style.padding = `${STICKER_GAP}px`;
+
+      // Create 9 stickers per face
+      for (let i = 0; i < 9; i++) {
+        const sticker = document.createElement('button');
+        sticker.type = 'button';
+        sticker.className = 'cube-sticker';
+        sticker.dataset.face = face;
+        sticker.dataset.index = String(i);
+        sticker.style.width = '100%';
+        sticker.style.height = '100%';
+        sticker.style.border = '2px solid #0a0f1a';
+        sticker.style.borderRadius = '4px';
+        sticker.style.cursor = 'pointer';
+        sticker.style.transition = 'transform 0.1s, filter 0.1s';
+        sticker.setAttribute('aria-label', `${face} face sticker ${i+1}`);
+        sticker.addEventListener('click', (e) => {
+          e.stopPropagation();
+          if (window.app) window.app.onStickerChange(face, i, this.pickerColor);
+        });
+        sticker.addEventListener('mouseenter', () => {
+          if (!this.isDragging) sticker.style.transform = 'translateZ(4px) scale(1.05)';
+        });
+        sticker.addEventListener('mouseleave', () => {
+          sticker.style.transform = 'translateZ(0) scale(1)';
+        });
+        faceEl.appendChild(sticker);
+      }
+
+      this.cube.appendChild(faceEl);
+      this.faces[face] = faceEl;
+    }
+
+    this.draw();
+
+    // Mouse/touch events for rotation
+    this.el.addEventListener('pointerdown', (e) => this.onPointerDown(e));
+    window.addEventListener('pointermove', (e) => this.onPointerMove(e));
+    window.addEventListener('pointerup', (e) => this.onPointerUp(e));
+    window.addEventListener('pointercancel', (e) => this.onPointerUp(e));
+    this.el.addEventListener('wheel', (e) => this.onWheel(e), { passive: false });
+    this.el.addEventListener('contextmenu', (e) => e.preventDefault());
+
+    this.animate();
+  }
+
+  onPointerDown(e) {
+    if (e.target.closest('.cube-sticker')) return;
+    this.isDragging = true;
+    this.lastMouse = { x: e.clientX, y: e.clientY };
+    this.el.style.cursor = 'grabbing';
+    this.cube.style.transition = 'none';
+  }
+
+  onPointerMove(e) {
+    if (!this.isDragging) return;
+    const dx = e.clientX - this.lastMouse.x;
+    const dy = e.clientY - this.lastMouse.y;
+    this.lastMouse = { x: e.clientX, y: e.clientY };
+    this.targetRotation.y += dx * 0.5;
+    this.targetRotation.x -= dy * 0.5;
+    this.targetRotation.x = Math.max(-80, Math.min(80, this.targetRotation.x));
+  }
+
+  onPointerUp() {
+    this.isDragging = false;
+    this.el.style.cursor = 'grab';
+    this.cube.style.transition = 'transform 0.1s linear';
+  }
+
+  onWheel(e) {
+    e.preventDefault();
+    // Could add zoom here if needed
+  }
+
+  animate() {
+    // Smooth rotation interpolation
+    this.rotation.x += (this.targetRotation.x - this.rotation.x) * 0.1;
+    this.rotation.y += (this.targetRotation.y - this.rotation.y) * 0.1;
+    this.cube.style.transform = `rotateX(${this.rotation.x}deg) rotateY(${this.rotation.y}deg)`;
+    this.animationId = requestAnimationFrame(() => this.animate());
+  }
+
+  destroy() {
+    if (this.animationId) cancelAnimationFrame(this.animationId);
+  }
+
+  getColor(f, i) {
+    return this.stickerColors[f + ':' + i] || ({ U: 'W', R: 'R', F: 'G', D: 'Y', L: 'O', B: 'B' })[f];
+  }
+
+  setColor(f, i, c) {
+    this.stickerColors[f + ':' + i] = c;
+    const faceEl = this.faces[f];
+    if (faceEl) {
+      const sticker = faceEl.querySelector(`[data-index="${i}"]`);
+      if (sticker) {
+        sticker.style.backgroundColor = COLOR_CSS[c];
+        sticker.dataset.color = c;
+        sticker.setAttribute('aria-label', `${f} face sticker ${i+1}, ${c}`);
+      }
+    }
+  }
+
+  setAll(colors) {
+    for (const f of FACE_ORDER) for (let i = 0; i < 9; i++) this.setColor(f, i, colors[f]);
+  }
+
+  setState(state, colorToFace) {
+    const stickers = cubieToStickers(state, colorToFace);
+    for (const f of FACE_ORDER) for (let i = 0; i < 9; i++) this.setColor(f, i, stickers[f][i]);
+  }
+
+  setFacelets(facelets, faceToColor) {
+    if (typeof facelets !== 'string' || facelets.length !== 54) throw new Error('Invalid facelet snapshot');
+    for (let f = 0; f < 6; f++) for (let i = 0; i < 9; i++) this.setColor(FACE_ORDER[f], i, faceToColor[facelets[f * 9 + i]]);
+  }
+
+  draw() {
+    for (const f of FACE_ORDER) for (let i = 0; i < 9; i++) {
+      const c = this.getColor(f, i);
+      const faceEl = this.faces[f];
+      if (faceEl) {
+        const sticker = faceEl.querySelector(`[data-index="${i}"]`);
+        if (sticker) {
+          sticker.style.backgroundColor = COLOR_CSS[c];
+          sticker.dataset.color = c;
+        }
+      }
+    }
+  }
 }
 
 // -----------------------------------------------------------------------------

@@ -1543,3 +1543,84 @@ footer a:hover {
 .cube-net-layout .cube-net-label{grid-column:1/-1;align-self:center;text-align:center;font-size:clamp(7px,1.6vw,10px);line-height:1.2;font-weight:800;color:var(--text-muted)}
 .cube-net-layout .cube-net-sticker{display:block;width:100%;height:100%;min-width:0;min-height:0;padding:0;border:2px solid rgba(10,15,26,.88);border-radius:3px;aspect-ratio:auto;cursor:pointer;touch-action:manipulation}
 @media(max-width:520px){.cube-3d-container.cube-net-container{padding:8px}.cube-net-layout{gap:2px}.cube-net-layout .cube-net-face{gap:1px;padding:2px}.cube-net-layout .cube-net-sticker{border-width:1px;border-radius:2px}}
+
+/* ============================================================================
+   3D Cube Renderer Styles
+   ============================================================================ */
+
+.cube-3d {
+  transform-style: preserve-3d;
+  transform-origin: center center;
+}
+
+.cube-face {
+  transform-style: preserve-3d;
+  background: rgba(10, 15, 26, 0.8);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 8px;
+  box-shadow:
+    inset 0 0 20px rgba(0, 0, 0, 0.5),
+    0 0 30px rgba(0, 0, 0, 0.3);
+}
+
+.cube-sticker {
+  transform-style: preserve-3d;
+  transform: translateZ(2px);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.1),
+    0 2px 4px rgba(0, 0, 0, 0.4);
+}
+
+.cube-sticker:hover {
+  filter: brightness(1.2);
+  z-index: 10;
+}
+
+.cube-sticker:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+  z-index: 10;
+}
+
+.cube-sticker:active {
+  transform: translateZ(1px) scale(0.98);
+}
+
+/* Face-specific subtle gradients for depth */
+.cube-face[data-face="F"] .cube-sticker { box-shadow: inset 0 1px 0 rgba(255,255,255,0.15), 0 2px 4px rgba(0,0,0,0.3); }
+.cube-face[data-face="B"] .cube-sticker { box-shadow: inset 0 1px 0 rgba(255,255,255,0.05), 0 2px 4px rgba(0,0,0,0.4); }
+.cube-face[data-face="R"] .cube-sticker { box-shadow: inset 0 1px 0 rgba(255,255,255,0.1), 0 2px 4px rgba(0,0,0,0.35); }
+.cube-face[data-face="L"] .cube-sticker { box-shadow: inset 0 1px 0 rgba(255,255,255,0.1), 0 2px 4px rgba(0,0,0,0.35); }
+.cube-face[data-face="U"] .cube-sticker { box-shadow: inset 0 1px 0 rgba(255,255,255,0.2), 0 2px 4px rgba(0,0,0,0.3); }
+.cube-face[data-face="D"] .cube-sticker { box-shadow: inset 0 1px 0 rgba(255,255,255,0.05), 0 2px 4px rgba(0,0,0,0.4); }
+
+/* Sticker colors with subtle lighting */
+.cube-sticker[data-color="W"] { background: linear-gradient(135deg, #ffffff 0%, #e8e8e8 100%); }
+.cube-sticker[data-color="Y"] { background: linear-gradient(135deg, #fde047 0%, #e8c53d 100%); }
+.cube-sticker[data-color="R"] { background: linear-gradient(135deg, #f87171 0%, #e05a5a 100%); }
+.cube-sticker[data-color="O"] { background: linear-gradient(135deg, #fb923c 0%, #e07b2a 100%); }
+.cube-sticker[data-color="G"] { background: linear-gradient(135deg, #4ade80 0%, #3ac86e 100%); }
+.cube-sticker[data-color="B"] { background: linear-gradient(135deg, #60a5fa 0%, #4d8ed9 100%); }
+
+/* Center sticker indicator */
+.cube-face .cube-sticker:nth-child(5)::after {
+  content: '';
+  position: absolute;
+  inset: 4px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 2px;
+  pointer-events: none;
+}
+
+/* Animation for solved state */
+@keyframes cube-solved {
+  0% { transform: rotateX(0deg) rotateY(0deg) scale(1); }
+  25% { transform: rotateX(-20deg) rotateY(45deg) scale(1.05); }
+  50% { transform: rotateX(-20deg) rotateY(225deg) scale(1); }
+  75% { transform: rotateX(20deg) rotateY(135deg) scale(1.05); }
+  100% { transform: rotateX(0deg) rotateY(360deg) scale(1); }
+}
+
+.cube-3d.solved {
+  animation: cube-solved 3s ease-in-out infinite;
+}
