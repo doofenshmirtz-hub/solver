@@ -372,12 +372,17 @@ const FACE_TRANSFORMS = {
 
 // Pyraminx face transforms (tetrahedron)
 const PYRAMINX_FACE_TRANSFORMS = {
-  // Tetrahedron vertices pointing outward from center
-  // Using 4 faces arranged as tetrahedron
-  U: { rotate: 'rotateX(-70.5288deg) translateZ(100px)' },       // Top
-  R: { rotate: 'rotateY(120deg) rotateX(70.5288deg) translateZ(100px)' },  // Right
-  L: { rotate: 'rotateY(-120deg) rotateX(70.5288deg) translateZ(100px)' }, // Left
-  B: { rotate: 'rotateY(180deg) rotateX(70.5288deg) translateZ(100px)' },  // Back
+  // Tetrahedron geometry: 4 faces, each an equilateral triangle
+  // Face normals point outward from center at tetrahedral angles
+  // Angle from vertical = arccos(1/3) ≈ 70.53°
+  // Position faces at distance 100px from center
+
+  // U face (bottom/base) - points downward
+  U: { rotate: 'rotateX(90deg) translateZ(100px)' },
+  // Three side faces tilted at ~70.53° from horizontal, rotated 120° apart
+  R: { rotate: 'rotateY(120deg) rotateX(-70.5288deg) translateZ(100px)' },
+  L: { rotate: 'rotateY(-120deg) rotateX(-70.5288deg) translateZ(100px)' },
+  B: { rotate: 'rotateY(180deg) rotateX(-70.5288deg) translateZ(100px)' },
 };
 
 const STICKER_GAP = 2;
@@ -421,8 +426,10 @@ class PuzzleRenderer {
     // Build puzzle based on type
     switch (this.puzzleType) {
       case PuzzleType.CUBE_3x3:
-      case PuzzleType.CUBE_2x2:
         this.buildCube(3);
+        break;
+      case PuzzleType.CUBE_2x2:
+        this.buildCube(2);
         break;
       case PuzzleType.CUBE_4x4:
         this.buildCube(4);
@@ -506,6 +513,10 @@ class PuzzleRenderer {
     this.faces = {};
     const faceSize = 180;
 
+    // Create tetrahedron container - needs extra space for 3D rotation
+    this.cube.style.width = `${faceSize * 1.5}px`;
+    this.cube.style.height = `${faceSize * 1.5}px`;
+
     for (const face of PYRAMINX_FACE_ORDER) {
       const faceEl = document.createElement('div');
       faceEl.className = 'pyraminx-face';
@@ -515,7 +526,7 @@ class PuzzleRenderer {
       faceEl.style.position = 'absolute';
       faceEl.style.width = `${faceSize}px`;
       faceEl.style.height = `${faceSize}px`;
-      // Pyraminx faces are triangular - use clip-path
+      // Triangular face using clip-path
       faceEl.style.clipPath = 'polygon(50% 0%, 100% 100%, 0% 100%)';
       faceEl.style.display = 'grid';
       faceEl.style.gridTemplateColumns = 'repeat(3, 1fr)';
@@ -523,8 +534,11 @@ class PuzzleRenderer {
       faceEl.style.gap = `${STICKER_GAP}px`;
       faceEl.style.padding = `${STICKER_GAP}px`;
 
-      // Pyraminx face: 9 stickers in triangular arrangement
-      // Row 0: 1 sticker (tip), Row 1: 3 stickers, Row 2: 5 stickers (but we use 3x3 grid)
+      // Pyraminx face: 9 stickers in 3x3 grid, but clipped to triangle
+      // Row 0: index 0 (tip)
+      // Row 1: indices 1,2,3 (edge centers)
+      // Row 2: indices 4,5,6,7,8 (base) - but we only have 9 total
+      // Standard pyraminx has 9 stickers per face in triangular arrangement
       for (let i = 0; i < 9; i++) {
         const sticker = document.createElement('button');
         sticker.type = 'button';
@@ -1042,22 +1056,30 @@ function setupVisualizer(initialFacelets, moves, verifiedStates = [], faceToColo
   document.getElementById('visualizer-section').hidden = false;
   if (visualizerCube) visualizerCube.setFacelets(initialFacelets, faceToColor);
 
-  animState = { faceToColor, states: verifiedStates, moves, currentStep: 0, playing: false, timer: null };
+  animState = { faceToColor, states: verifiedStates, moves, currentStep: 0, playing: false, timer: null, initialFacelets };
 
-  document.getElementById('play-btn').onclick = playAnimation;
-  document.getElementById('pause-btn').onclick = pauseAnimation;
+  document.getElementById('play-pause-btn').onclick = togglePlayPause;
+  document.getElementById('replay-btn').onclick = replayAnimation;
   document.getElementById('step-btn').onclick = stepAnimation;
   document.getElementById('speed-slider').oninput = (e) => {
     document.getElementById('speed-label').textContent = e.target.value + 'ms';
     if (animState.playing) { pauseAnimation(); playAnimation(); }
   };
+  updatePlayPauseButton();
+}
+
+function togglePlayPause() {
+  if (animState.playing) {
+    pauseAnimation();
+  } else {
+    playAnimation();
+  }
 }
 
 function playAnimation() {
   if (animState.playing) return;
   animState.playing = true;
-  document.getElementById('play-btn').hidden = true;
-  document.getElementById('pause-btn').hidden = false;
+  updatePlayPauseButton();
   const speed = parseInt(document.getElementById('speed-slider').value);
   animState.timer = setInterval(() => {
     if (animState.currentStep >= animState.moves.length) { pauseAnimation(); return; }
@@ -1068,8 +1090,15 @@ function playAnimation() {
 function pauseAnimation() {
   if (animState.timer) clearInterval(animState.timer);
   animState.playing = false;
-  document.getElementById('play-btn').hidden = false;
-  document.getElementById('pause-btn').hidden = true;
+  updatePlayPauseButton();
+}
+
+function replayAnimation() {
+  // Reset to initial state
+  pauseAnimation();
+  animState.currentStep = 0;
+  if (visualizerCube) visualizerCube.setFacelets(animState.initialFacelets, animState.faceToColor);
+  updatePlayPauseButton();
 }
 
 function stepAnimation() {
@@ -1078,6 +1107,22 @@ function stepAnimation() {
   if (visualizerCube) visualizerCube.setFacelets(facelets, animState.faceToColor);
   animState.currentStep++;
   if (animState.currentStep >= animState.moves.length) pauseAnimation();
+}
+
+function updatePlayPauseButton() {
+  const playIcon = document.getElementById('play-icon');
+  const pauseIcon = document.getElementById('pause-icon');
+  const playPauseText = document.getElementById('play-pause-text');
+  
+  if (animState.playing) {
+    playIcon.hidden = true;
+    pauseIcon.hidden = false;
+    playPauseText.textContent = 'Pause';
+  } else {
+    playIcon.hidden = false;
+    pauseIcon.hidden = true;
+    playPauseText.textContent = 'Play';
+  }
 }
 
 // -----------------------------------------------------------------------------
