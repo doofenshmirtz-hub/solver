@@ -301,11 +301,11 @@ class CubeRenderer {
     } this.draw();
   }
   getColor(f,i){return this.stickerColors[f+':'+i]||({U:'W',R:'R',F:'G',D:'Y',L:'O',B:'B'})[f];}
-  setColor(f,i,c){this.stickerColors[f+':'+i]=c;const e=this.netEl.querySelector('[data-face="'+f+'"] [data-index="'+i+'"]');if(e){e.style.backgroundColor=COLOR_CSS[c];e.dataset.color=c;e.setAttribute('aria-label',f+' face sticker '+(i+1)+', '+c);}}
+  setColor(f,i,c){this.stickerColors[f+':'+i]=c;const e=this.netEl.querySelector('[data-face="'+f+'"][data-index="'+i+'"]');if(e){e.style.backgroundColor=COLOR_CSS[c];e.dataset.color=c;e.setAttribute('aria-label',f+' face sticker '+(i+1)+', '+c);}}
   setAll(colors){for(const f of FACE_ORDER)for(let i=0;i<9;i++)this.setColor(f,i,colors[f]);}
   setState(state,colorToFace){const stickers=cubieToStickers(state,colorToFace);for(const f of FACE_ORDER)for(let i=0;i<9;i++)this.setColor(f,i,stickers[f][i]);}
   setFacelets(facelets,faceToColor){if(typeof facelets!=='string'||facelets.length!==54)throw new Error('Invalid facelet snapshot');for(let f=0;f<6;f++)for(let i=0;i<9;i++)this.setColor(FACE_ORDER[f],i,faceToColor[facelets[f*9+i]]);}
-  draw(){for(const f of FACE_ORDER)for(let i=0;i<9;i++){const e=this.netEl.querySelector('[data-face="'+f+'"] [data-index="'+i+'"]');if(e){const c=this.getColor(f,i);e.style.backgroundColor=COLOR_CSS[c];e.dataset.color=c;}}}
+  draw(){for(const f of FACE_ORDER)for(let i=0;i<9;i++){const e=this.netEl.querySelector('[data-face="'+f+'"][data-index="'+i+'"]');if(e){const c=this.getColor(f,i);e.style.backgroundColor=COLOR_CSS[c];e.dataset.color=c;}}}
 }
 
 // -----------------------------------------------------------------------------
