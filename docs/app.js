@@ -1,10 +1,32 @@
 // ============================================================================
 // Solver Suite - Complete Web App (No Dependencies)
-// Canvas 2D renderer + Cubie Representation + Kociemba + Sudoku Backtracking + Minimax
+// Multi-puzzle: 3x3, 2x2, 4x4, Pyraminx • Kociemba + Sudoku + Minimax
 // ============================================================================
 
 // -----------------------------------------------------------------------------
-// CONSTANTS - Cube
+// PUZZLE TYPES & REGISTRY
+// -----------------------------------------------------------------------------
+
+const PuzzleType = {
+  CUBE_3x3: 'cube-3x3',
+  CUBE_2x2: 'cube-2x2',
+  CUBE_4x4: 'cube-4x4',
+  PYRAMINX: 'pyraminx',
+};
+
+const PUZZLE_INFO = {
+  [PuzzleType.CUBE_3x3]: { name: '3×3 Cube', stickers: 54, faces: 6, size: 3, description: 'Classic Rubik\'s Cube' },
+  [PuzzleType.CUBE_2x2]: { name: '2×2 Cube', stickers: 24, faces: 6, size: 2, description: 'Pocket Cube - corners only' },
+  [PuzzleType.CUBE_4x4]: { name: '4×4 Cube', stickers: 96, faces: 6, size: 4, description: 'Rubik\'s Revenge - no fixed centers' },
+  [PuzzleType.PYRAMINX]: { name: 'Pyraminx', stickers: 36, faces: 4, size: 3, description: 'Tetrahedron puzzle - tips + edges' },
+};
+
+// Current puzzle state
+let currentPuzzleType = PuzzleType.CUBE_3x3;
+let puzzleRenderer = null;
+
+// -----------------------------------------------------------------------------
+// CONSTANTS - 3x3 Cube
 // -----------------------------------------------------------------------------
 
 const Face = { U: 'U', R: 'R', F: 'F', D: 'D', L: 'L', B: 'B' };
@@ -78,6 +100,60 @@ const SOLVED_STATE = {
 };
 
 const COLOR_CSS = { W: '#fefefe', Y: '#fde047', R: '#f87171', O: '#fb923c', G: '#4ade80', B: '#60a5fa' };
+
+// -----------------------------------------------------------------------------
+// PYRAMINX CONSTANTS
+// -----------------------------------------------------------------------------
+
+const PyraminxFace = { U: 'U', R: 'R', L: 'L', B: 'B' }; // 4 faces (tetrahedron)
+const PYRAMINX_FACE_ORDER = [PyraminxFace.U, PyraminxFace.R, PyraminxFace.L, PyraminxFace.B];
+const PYRAMINX_COLORS = ['Y', 'R', 'G', 'B']; // Yellow top, Red right, Green left, Blue back
+const PYRAMINX_OPPOSITE = {}; // No opposites in tetrahedron
+const PYRAMINX_COLOR_CSS = { Y: '#fde047', R: '#f87171', G: '#4ade80', B: '#60a5fa' };
+
+// Pyraminx pieces: 4 tips (trivial), 6 edges, 4 centers (fixed relative to each other)
+// We'll represent as: tips[4], edges[6], centers[4] (centers are fixed orientation)
+// Edges: UR, UL, UB, RL, RB, LB (each has 2 stickers)
+const PYRAMINX_EDGE_FACES = [
+  [PyraminxFace.U, PyraminxFace.R], // UR - 0
+  [PyraminxFace.U, PyraminxFace.L], // UL - 1
+  [PyraminxFace.U, PyraminxFace.B], // UB - 2
+  [PyraminxFace.R, PyraminxFace.L], // RL - 3
+  [PyraminxFace.R, PyraminxFace.B], // RB - 4
+  [PyraminxFace.L, PyraminxFace.B], // LB - 5
+];
+
+// Each face has 9 stickers (3x3 triangle grid): 1 tip + 3 edges + 3 centers + 2 inner
+// Simplified: each face shows 9 stickers in triangular arrangement
+const PYRAMINX_FACE_STICKERS = 9;
+
+const PYRAMINX_MOVES = ['U', "U'", 'R', "R'", 'L', "L'", 'B', "B'"]; // Tip turns + vertex turns
+const PYRAMINX_SOLVED_STATE = {
+  tips: [0, 0, 0, 0], // 0-2 orientation
+  edges: [0, 1, 2, 3, 4, 5], // permutation
+  edgeOri: [0, 0, 0, 0, 0, 0], // 0 or 1 (flipped)
+};
+
+const PYRAMINX_COLOR_MAP = { 0: 'Y', 1: 'R', 2: 'G', 3: 'B' }; // face index -> color
+
+// -----------------------------------------------------------------------------
+// 2x2 CUBE CONSTANTS (subset of 3x3 - corners only)
+// -----------------------------------------------------------------------------
+
+const CUBE_2x2_SOLVED_STATE = {
+  cornerPos: [0, 1, 2, 3, 4, 5, 6, 7],
+  cornerOri: [0, 0, 0, 0, 0, 0, 0, 0],
+};
+
+// -----------------------------------------------------------------------------
+// 4x4 CUBE CONSTANTS
+// -----------------------------------------------------------------------------
+
+// 4x4 has: 8 corners, 24 edges (12 pairs), 24 centers (4 per face)
+// We'll use a reduced representation for display purposes
+const CUBE_4x4_FACE_SIZE = 4;
+const CUBE_4x4_STICKERS_PER_FACE = 16;
+const CUBE_4x4_COLORS = ['W', 'Y', 'R', 'O', 'G', 'B'];
 
 // -----------------------------------------------------------------------------
 // MOVE TABLES - How each move affects the cube state
@@ -282,7 +358,7 @@ function cubieToStickers(state, colorToFace) {
 }
 
 // -----------------------------------------------------------------------------
-// 3D CSS RENDERER - Interactive 3D Cube with clickable stickers
+// 3D CSS RENDERER - Multi-puzzle (3x3, 2x2, 4x4, Pyraminx)
 // -----------------------------------------------------------------------------
 
 const FACE_TRANSFORMS = {
@@ -294,12 +370,22 @@ const FACE_TRANSFORMS = {
   D: { rotate: 'rotateX(90deg) translateZ(100px)' }
 };
 
-const STICKER_SIZE = 32;
+// Pyraminx face transforms (tetrahedron)
+const PYRAMINX_FACE_TRANSFORMS = {
+  // Tetrahedron vertices pointing outward from center
+  // Using 4 faces arranged as tetrahedron
+  U: { rotate: 'rotateX(-70.5288deg) translateZ(100px)' },       // Top
+  R: { rotate: 'rotateY(120deg) rotateX(70.5288deg) translateZ(100px)' },  // Right
+  L: { rotate: 'rotateY(-120deg) rotateX(70.5288deg) translateZ(100px)' }, // Left
+  B: { rotate: 'rotateY(180deg) rotateX(70.5288deg) translateZ(100px)' },  // Back
+};
+
 const STICKER_GAP = 2;
 
-class CubeRenderer {
-  constructor(el, pickerColor = 'W') {
+class PuzzleRenderer {
+  constructor(el, puzzleType = PuzzleType.CUBE_3x3, pickerColor = 'W') {
     this.el = el;
+    this.puzzleType = puzzleType;
     this.pickerColor = pickerColor;
     this.stickerColors = {};
     this.rotation = { x: -20, y: 45 };
@@ -307,6 +393,9 @@ class CubeRenderer {
     this.isDragging = false;
     this.lastMouse = { x: 0, y: 0 };
     this.animationId = null;
+    this.faces = {};
+    this.cube = null;
+    this.info = PUZZLE_INFO[puzzleType];
     this.init();
   }
 
@@ -320,34 +409,64 @@ class CubeRenderer {
     this.el.style.minHeight = '400px';
     this.el.style.touchAction = 'none';
 
-    // Create cube container
+    // Create puzzle container
     this.cube = document.createElement('div');
-    this.cube.className = 'cube-3d';
+    this.cube.className = 'puzzle-3d';
     this.cube.style.transformStyle = 'preserve-3d';
     this.cube.style.transformOrigin = 'center center 0px';
     this.cube.style.transform = `rotateX(${this.rotation.x}deg) rotateY(${this.rotation.y}deg)`;
     this.cube.style.transition = 'transform 0.1s linear';
     this.el.appendChild(this.cube);
 
-    // Create 6 faces
+    // Build puzzle based on type
+    switch (this.puzzleType) {
+      case PuzzleType.CUBE_3x3:
+      case PuzzleType.CUBE_2x2:
+        this.buildCube(3);
+        break;
+      case PuzzleType.CUBE_4x4:
+        this.buildCube(4);
+        break;
+      case PuzzleType.PYRAMINX:
+        this.buildPyraminx();
+        break;
+    }
+
+    this.draw();
+
+    // Mouse/touch events for rotation
+    this.el.addEventListener('pointerdown', (e) => this.onPointerDown(e));
+    window.addEventListener('pointermove', (e) => this.onPointerMove(e));
+    window.addEventListener('pointerup', (e) => this.onPointerUp(e));
+    window.addEventListener('pointercancel', (e) => this.onPointerUp(e));
+    this.el.addEventListener('wheel', (e) => this.onWheel(e), { passive: false });
+    this.el.addEventListener('contextmenu', (e) => e.preventDefault());
+
+    this.animate();
+  }
+
+  buildCube(size) {
     this.faces = {};
+    const faceSize = 200;
+    const stickerCount = size * size;
+    const transforms = size === 4 ? this.get4x4Transforms() : FACE_TRANSFORMS;
+
     for (const face of FACE_ORDER) {
       const faceEl = document.createElement('div');
       faceEl.className = 'cube-face';
       faceEl.dataset.face = face;
-      faceEl.style.transform = FACE_TRANSFORMS[face].rotate;
+      faceEl.style.transform = transforms[face].rotate;
       faceEl.style.transformStyle = 'preserve-3d';
       faceEl.style.position = 'absolute';
-      faceEl.style.width = '200px';
-      faceEl.style.height = '200px';
+      faceEl.style.width = `${faceSize}px`;
+      faceEl.style.height = `${faceSize}px`;
       faceEl.style.display = 'grid';
-      faceEl.style.gridTemplateColumns = 'repeat(3, 1fr)';
-      faceEl.style.gridTemplateRows = 'repeat(3, 1fr)';
+      faceEl.style.gridTemplateColumns = `repeat(${size}, 1fr)`;
+      faceEl.style.gridTemplateRows = `repeat(${size}, 1fr)`;
       faceEl.style.gap = `${STICKER_GAP}px`;
       faceEl.style.padding = `${STICKER_GAP}px`;
 
-      // Create 9 stickers per face
-      for (let i = 0; i < 9; i++) {
+      for (let i = 0; i < stickerCount; i++) {
         const sticker = document.createElement('button');
         sticker.type = 'button';
         sticker.className = 'cube-sticker';
@@ -356,7 +475,7 @@ class CubeRenderer {
         sticker.style.width = '100%';
         sticker.style.height = '100%';
         sticker.style.border = '2px solid #0a0f1a';
-        sticker.style.borderRadius = '4px';
+        sticker.style.borderRadius = size === 2 ? '6px' : (size === 4 ? '2px' : '4px');
         sticker.style.cursor = 'pointer';
         sticker.style.transition = 'transform 0.1s, filter 0.1s';
         sticker.setAttribute('aria-label', `${face} face sticker ${i+1}`);
@@ -376,22 +495,69 @@ class CubeRenderer {
       this.cube.appendChild(faceEl);
       this.faces[face] = faceEl;
     }
+  }
 
-    this.draw();
+  get4x4Transforms() {
+    // 4x4 has no fixed centers, faces at same positions
+    return FACE_TRANSFORMS;
+  }
 
-    // Mouse/touch events for rotation
-    this.el.addEventListener('pointerdown', (e) => this.onPointerDown(e));
-    window.addEventListener('pointermove', (e) => this.onPointerMove(e));
-    window.addEventListener('pointerup', (e) => this.onPointerUp(e));
-    window.addEventListener('pointercancel', (e) => this.onPointerUp(e));
-    this.el.addEventListener('wheel', (e) => this.onWheel(e), { passive: false });
-    this.el.addEventListener('contextmenu', (e) => e.preventDefault());
+  buildPyraminx() {
+    this.faces = {};
+    const faceSize = 180;
 
-    this.animate();
+    for (const face of PYRAMINX_FACE_ORDER) {
+      const faceEl = document.createElement('div');
+      faceEl.className = 'pyraminx-face';
+      faceEl.dataset.face = face;
+      faceEl.style.transform = PYRAMINX_FACE_TRANSFORMS[face].rotate;
+      faceEl.style.transformStyle = 'preserve-3d';
+      faceEl.style.position = 'absolute';
+      faceEl.style.width = `${faceSize}px`;
+      faceEl.style.height = `${faceSize}px`;
+      // Pyraminx faces are triangular - use clip-path
+      faceEl.style.clipPath = 'polygon(50% 0%, 100% 100%, 0% 100%)';
+      faceEl.style.display = 'grid';
+      faceEl.style.gridTemplateColumns = 'repeat(3, 1fr)';
+      faceEl.style.gridTemplateRows = 'repeat(3, 1fr)';
+      faceEl.style.gap = `${STICKER_GAP}px`;
+      faceEl.style.padding = `${STICKER_GAP}px`;
+
+      // Pyraminx face: 9 stickers in triangular arrangement
+      // Row 0: 1 sticker (tip), Row 1: 3 stickers, Row 2: 5 stickers (but we use 3x3 grid)
+      for (let i = 0; i < 9; i++) {
+        const sticker = document.createElement('button');
+        sticker.type = 'button';
+        sticker.className = 'pyraminx-sticker';
+        sticker.dataset.face = face;
+        sticker.dataset.index = String(i);
+        sticker.style.width = '100%';
+        sticker.style.height = '100%';
+        sticker.style.border = '2px solid #0a0f1a';
+        sticker.style.borderRadius = '3px';
+        sticker.style.cursor = 'pointer';
+        sticker.style.transition = 'transform 0.1s, filter 0.1s';
+        sticker.setAttribute('aria-label', `${face} face sticker ${i+1}`);
+        sticker.addEventListener('click', (e) => {
+          e.stopPropagation();
+          if (window.app) window.app.onStickerChange(face, i, this.pickerColor);
+        });
+        sticker.addEventListener('mouseenter', () => {
+          if (!this.isDragging) sticker.style.transform = 'translateZ(4px) scale(1.05)';
+        });
+        sticker.addEventListener('mouseleave', () => {
+          sticker.style.transform = 'translateZ(0) scale(1)';
+        });
+        faceEl.appendChild(sticker);
+      }
+
+      this.cube.appendChild(faceEl);
+      this.faces[face] = faceEl;
+    }
   }
 
   onPointerDown(e) {
-    if (e.target.closest('.cube-sticker')) return;
+    if (e.target.closest('.cube-sticker, .pyraminx-sticker')) return;
     this.isDragging = true;
     this.lastMouse = { x: e.clientX, y: e.clientY };
     this.el.style.cursor = 'grabbing';
@@ -416,11 +582,9 @@ class CubeRenderer {
 
   onWheel(e) {
     e.preventDefault();
-    // Could add zoom here if needed
   }
 
   animate() {
-    // Smooth rotation interpolation
     this.rotation.x += (this.targetRotation.x - this.rotation.x) * 0.1;
     this.rotation.y += (this.targetRotation.y - this.rotation.y) * 0.1;
     this.cube.style.transform = `rotateX(${this.rotation.x}deg) rotateY(${this.rotation.y}deg)`;
@@ -431,49 +595,87 @@ class CubeRenderer {
     if (this.animationId) cancelAnimationFrame(this.animationId);
   }
 
-  getColor(f, i) {
-    return this.stickerColors[f + ':' + i] || ({ U: 'W', R: 'R', F: 'G', D: 'Y', L: 'O', B: 'B' })[f];
+  getColorKey(face, index) {
+    return `${face}:${index}`;
   }
 
-  setColor(f, i, c) {
-    this.stickerColors[f + ':' + i] = c;
-    const faceEl = this.faces[f];
+  getColor(face, index) {
+    return this.stickerColors[this.getColorKey(face, index)] || this.getDefaultColor(face);
+  }
+
+  getDefaultColor(face) {
+    const defaults = { U: 'W', R: 'R', F: 'G', D: 'Y', L: 'O', B: 'B' };
+    const pyraminxDefaults = { U: 'Y', R: 'R', L: 'G', B: 'B' };
+    return this.puzzleType === PuzzleType.PYRAMINX ? pyraminxDefaults[face] : defaults[face];
+  }
+
+  getColorCSS(color) {
+    if (this.puzzleType === PuzzleType.PYRAMINX) {
+      return PYRAMINX_COLOR_CSS[color] || '#888';
+    }
+    return COLOR_CSS[color] || '#888';
+  }
+
+  setColor(face, index, color) {
+    this.stickerColors[this.getColorKey(face, index)] = color;
+    const faceEl = this.faces[face];
     if (faceEl) {
-      const sticker = faceEl.querySelector(`[data-index="${i}"]`);
+      const sticker = faceEl.querySelector(`[data-index="${index}"]`);
       if (sticker) {
-        sticker.style.backgroundColor = COLOR_CSS[c];
-        sticker.dataset.color = c;
-        sticker.setAttribute('aria-label', `${f} face sticker ${i+1}, ${c}`);
+        sticker.style.backgroundColor = this.getColorCSS(color);
+        sticker.dataset.color = color;
+        sticker.setAttribute('aria-label', `${face} face sticker ${index+1}, ${color}`);
       }
     }
   }
 
   setAll(colors) {
-    for (const f of FACE_ORDER) for (let i = 0; i < 9; i++) this.setColor(f, i, colors[f]);
+    const faces = this.puzzleType === PuzzleType.PYRAMINX ? PYRAMINX_FACE_ORDER : FACE_ORDER;
+    const stickersPerFace = this.info.stickers / faces.length;
+    for (const f of faces) for (let i = 0; i < stickersPerFace; i++) this.setColor(f, i, colors[f]);
   }
 
+  // For 3x3/2x2 cube state
   setState(state, colorToFace) {
     const stickers = cubieToStickers(state, colorToFace);
     for (const f of FACE_ORDER) for (let i = 0; i < 9; i++) this.setColor(f, i, stickers[f][i]);
   }
 
+  // For 4x4 and other puzzles using facelet string
   setFacelets(facelets, faceToColor) {
-    if (typeof facelets !== 'string' || facelets.length !== 54) throw new Error('Invalid facelet snapshot');
-    for (let f = 0; f < 6; f++) for (let i = 0; i < 9; i++) this.setColor(FACE_ORDER[f], i, faceToColor[facelets[f * 9 + i]]);
+    const faces = this.puzzleType === PuzzleType.PYRAMINX ? PYRAMINX_FACE_ORDER : FACE_ORDER;
+    const stickersPerFace = this.info.stickers / faces.length;
+    if (typeof facelets !== 'string' || facelets.length !== this.info.stickers) {
+      throw new Error(`Invalid facelet snapshot: expected ${this.info.stickers} stickers`);
+    }
+    for (let f = 0; f < faces.length; f++) {
+      for (let i = 0; i < stickersPerFace; i++) {
+        this.setColor(faces[f], i, faceToColor[facelets[f * stickersPerFace + i]]);
+      }
+    }
   }
 
   draw() {
-    for (const f of FACE_ORDER) for (let i = 0; i < 9; i++) {
+    const faces = this.puzzleType === PuzzleType.PYRAMINX ? PYRAMINX_FACE_ORDER : FACE_ORDER;
+    const stickersPerFace = this.info.stickers / faces.length;
+    for (const f of faces) for (let i = 0; i < stickersPerFace; i++) {
       const c = this.getColor(f, i);
       const faceEl = this.faces[f];
       if (faceEl) {
         const sticker = faceEl.querySelector(`[data-index="${i}"]`);
         if (sticker) {
-          sticker.style.backgroundColor = COLOR_CSS[c];
+          sticker.style.backgroundColor = this.getColorCSS(c);
           sticker.dataset.color = c;
         }
       }
     }
+  }
+}
+
+// Backward compatibility
+class CubeRenderer extends PuzzleRenderer {
+  constructor(el, pickerColor = 'W') {
+    super(el, PuzzleType.CUBE_3x3, pickerColor);
   }
 }
 
@@ -497,25 +699,18 @@ function initStickers() {
 initStickers();
 
 function initApp() {
+  // Initialize puzzle selector
+  initPuzzleSelector();
+
   // Initialize color palette
-  const palette = document.getElementById('color-palette');
-  if (!palette) return;
-  palette.innerHTML = '';
-  for (const c of COLORS) {
-    const btn = document.createElement('button');
-    btn.className = 'color-btn ' + c;
-    btn.dataset.color = c;
-    btn.addEventListener('click', () => selectColor(c));
-    palette.appendChild(btn);
-  }
-  selectColor('W');
+  updateColorPalette();
 
   // Initialize cubes after DOM ready
   setTimeout(() => {
     const inputEl = document.getElementById('cube-3d-input');
     const visEl = document.getElementById('cube-3d-container');
-    if (inputEl) inputCube = new CubeRenderer(inputEl, 'W');
-    if (visEl) visualizerCube = new CubeRenderer(visEl, 'W');
+    if (inputEl) inputCube = new PuzzleRenderer(inputEl, currentPuzzleType, 'W');
+    if (visEl) visualizerCube = new PuzzleRenderer(visEl, currentPuzzleType, 'W');
     resetAll();
     appReady = true;
   }, 100);
@@ -536,10 +731,108 @@ function initApp() {
     if (e.key === 's' && !e.ctrlKey && !e.metaKey) { e.preventDefault(); document.getElementById('solve-btn').click(); }
     if (e.key === 'r' && !e.ctrlKey && !e.metaKey) { e.preventDefault(); document.getElementById('reset-btn').click(); }
     if (e.key === ' ' && !e.target.closest('.color-btn')) { e.preventDefault(); if (animState && !animState.playing) playAnimation(); else if (animState) pauseAnimation(); }
-    const ck = ['W', 'Y', 'R', 'O', 'G', 'B'];
+    const ck = getCurrentColors();
     const n = parseInt(e.key);
-    if (n >= 1 && n <= 6) { selectColor(ck[n - 1]); }
+    if (n >= 1 && n <= ck.length) { selectColor(ck[n - 1]); }
   });
+}
+
+function initPuzzleSelector() {
+  const selector = document.getElementById('puzzle-selector');
+  if (!selector) return;
+
+  selector.querySelectorAll('.puzzle-btn').forEach(btn => {
+    btn.addEventListener('click', () => switchPuzzle(btn.dataset.puzzle));
+  });
+}
+
+function switchPuzzle(puzzleType) {
+  if (puzzleType === currentPuzzleType) return;
+
+  currentPuzzleType = puzzleType;
+  const info = PUZZLE_INFO[puzzleType];
+
+  // Update UI
+  document.querySelectorAll('.puzzle-btn').forEach(btn => {
+    const active = btn.dataset.puzzle === puzzleType;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-pressed', active);
+  });
+
+  // Update color palette
+  updateColorPalette();
+
+  // Recreate renderers
+  if (inputCube) inputCube.destroy();
+  if (visualizerCube) visualizerCube.destroy();
+
+  setTimeout(() => {
+    const inputEl = document.getElementById('cube-3d-input');
+    const visEl = document.getElementById('cube-3d-container');
+    if (inputEl) inputCube = new PuzzleRenderer(inputEl, puzzleType, 'W');
+    if (visEl) visualizerCube = new PuzzleRenderer(visEl, puzzleType, 'W');
+    resetAll();
+  }, 50);
+
+  // Update header
+  const headerBadge = document.querySelector('.header-badge');
+  if (headerBadge) headerBadge.textContent = `${info.name} Solver`;
+  const subtitle = document.querySelector('.subtitle');
+  if (subtitle) subtitle.textContent = info.description;
+
+  // Update camera face options
+  updateCameraFaces();
+
+  showToast(`Switched to ${info.name}`);
+}
+
+function updateColorPalette() {
+  const palette = document.getElementById('color-palette');
+  if (!palette) return;
+  palette.innerHTML = '';
+
+  const colors = getCurrentColors();
+  for (const c of colors) {
+    const btn = document.createElement('button');
+    btn.className = 'color-btn ' + c;
+    btn.dataset.color = c;
+    btn.addEventListener('click', () => selectColor(c));
+    palette.appendChild(btn);
+  }
+  selectColor(colors[0]);
+}
+
+function getCurrentColors() {
+  switch (currentPuzzleType) {
+    case PuzzleType.PYRAMINX:
+      return PYRAMINX_COLORS;
+    case PuzzleType.CUBE_4x4:
+    case PuzzleType.CUBE_3x3:
+    case PuzzleType.CUBE_2x2:
+    default:
+      return COLORS;
+  }
+}
+
+function updateCameraFaces() {
+  const faceSelect = document.getElementById('camera-face');
+  if (!faceSelect) return;
+
+  faceSelect.innerHTML = '';
+  const faces = currentPuzzleType === PuzzleType.PYRAMINX ? PYRAMINX_FACE_ORDER : FACE_ORDER;
+  const faceNames = {
+    U: 'U — Up / White', R: 'R — Right / Red', F: 'F — Front / Green',
+    D: 'D — Down / Yellow', L: 'L — Left / Orange', B: 'B — Back / Blue'
+  };
+  const pyraminxNames = { U: 'U — Top / Yellow', R: 'R — Right / Red', L: 'L — Left / Green', B: 'B — Back / Blue' };
+  const names = currentPuzzleType === PuzzleType.PYRAMINX ? pyraminxNames : faceNames;
+
+  for (const face of faces) {
+    const opt = document.createElement('option');
+    opt.value = face;
+    opt.textContent = names[face] || face;
+    faceSelect.appendChild(opt);
+  }
 }
 
 function selectColor(c) {
@@ -558,19 +851,50 @@ function onStickerChange(face, index, color) {
   checkReady();
 }
 
+function getSolvedStickers() {
+  switch (currentPuzzleType) {
+    case PuzzleType.CUBE_2x2:
+      return { U: 'W', R: 'R', F: 'G', D: 'Y', L: 'O', B: 'B' };
+    case PuzzleType.CUBE_4x4:
+      return { U: 'W', R: 'R', F: 'G', D: 'Y', L: 'O', B: 'B' };
+    case PuzzleType.PYRAMINX:
+      return { U: 'Y', R: 'R', L: 'G', B: 'B' };
+    case PuzzleType.CUBE_3x3:
+    default:
+      return { U: 'W', R: 'R', F: 'G', D: 'Y', L: 'O', B: 'B' };
+  }
+}
+
+function getFaceOrder() {
+  return currentPuzzleType === PuzzleType.PYRAMINX ? PYRAMINX_FACE_ORDER : FACE_ORDER;
+}
+
+function getStickersPerFace() {
+  const info = PUZZLE_INFO[currentPuzzleType];
+  return info.stickers / info.faces;
+}
+
 function resetAll() {
   currentStickers = {};
-  const def = { U: 'W', R: 'R', F: 'G', D: 'Y', L: 'O', B: 'B' };
-  for (const f of FACE_ORDER) currentStickers[f] = new Array(9).fill(def[f]);
+  const def = getSolvedStickers();
+  const faces = getFaceOrder();
+  const stickersPerFace = getStickersPerFace();
+  for (const f of faces) currentStickers[f] = new Array(stickersPerFace).fill(def[f]);
   if (inputCube) inputCube.setAll(def);
   if (visualizerCube) visualizerCube.setAll(def);
-  selectColor('W');
+  selectColor(Object.keys(def)[0]);
   hideOutput();
   hideVisualizer();
-  showToast('Cube reset to solved state');
+  showToast(`${PUZZLE_INFO[currentPuzzleType].name} reset to solved state`);
 }
 
 function randomScramble() {
+  // For non-3x3 puzzles, use simple random color assignment maintaining valid counts
+  if (currentPuzzleType !== PuzzleType.CUBE_3x3) {
+    randomScrambleGeneric();
+    return;
+  }
+
   let lastFace = -1;
   const moves = [];
   for (let i = 0; i < 20; i++) {
@@ -589,6 +913,48 @@ function randomScramble() {
   if (visualizerCube) visualizerCube.setState(state, faceToColor);
   checkReady();
   showToast('Scramble: ' + moves.join(' '));
+}
+
+function randomScrambleGeneric() {
+  // Generate a valid random state for 2x2, 4x4, Pyraminx
+  // For now, just randomize colors while maintaining 9/16/9 per color
+  const faces = getFaceOrder();
+  const stickersPerFace = getStickersPerFace();
+  const colors = getCurrentColors();
+
+  // Create valid sticker distribution
+  const allStickers = [];
+  for (const c of colors) {
+    for (let i = 0; i < stickersPerFace; i++) allStickers.push(c);
+  }
+
+  // Shuffle
+  for (let i = allStickers.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [allStickers[i], allStickers[j]] = [allStickers[j], allStickers[i]];
+  }
+
+  // Distribute to faces
+  currentStickers = {};
+  let idx = 0;
+  for (const f of faces) {
+    currentStickers[f] = allStickers.slice(idx, idx + stickersPerFace);
+    idx += stickersPerFace;
+  }
+
+  // Update renderers
+  if (inputCube) {
+    const faceToColor = {};
+    for (const c of colors) faceToColor[c] = c;
+    inputCube.setFacelets(allStickers.join(''), faceToColor);
+  }
+  if (visualizerCube) {
+    const faceToColor = {};
+    for (const c of colors) faceToColor[c] = c;
+    visualizerCube.setFacelets(allStickers.join(''), faceToColor);
+  }
+  checkReady();
+  showToast(`${PUZZLE_INFO[currentPuzzleType].name} scrambled`);
 }
 
 function checkReady() {

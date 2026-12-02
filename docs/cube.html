@@ -29,6 +29,29 @@
       <p class="subtitle">Six-face cube net • Tap stickers to enter colors • Verified cube solver</p>
     </header>
 
+    <div class="puzzle-selector" id="puzzle-selector" role="group" aria-label="Select puzzle type">
+      <button type="button" class="puzzle-btn active" data-puzzle="cube-3x3" aria-pressed="true">
+        <span class="puzzle-icon">🧊</span>
+        <span class="puzzle-name">3×3 Cube</span>
+        <span class="puzzle-desc">Classic</span>
+      </button>
+      <button type="button" class="puzzle-btn" data-puzzle="cube-2x2" aria-pressed="false">
+        <span class="puzzle-icon">🧊</span>
+        <span class="puzzle-name">2×2 Cube</span>
+        <span class="puzzle-desc">Pocket</span>
+      </button>
+      <button type="button" class="puzzle-btn" data-puzzle="cube-4x4" aria-pressed="false">
+        <span class="puzzle-icon">🧊</span>
+        <span class="puzzle-name">4×4 Cube</span>
+        <span class="puzzle-desc">Revenge</span>
+      </button>
+      <button type="button" class="puzzle-btn" data-puzzle="pyraminx" aria-pressed="false">
+        <span class="puzzle-icon">🔺</span>
+        <span class="puzzle-name">Pyraminx</span>
+        <span class="puzzle-desc">Tetrahedron</span>
+      </button>
+    </div>
+
     <main>
       <section class="input-section" aria-labelledby="input-heading">
         <h2 id="input-heading">Enter Cube State</h2>
